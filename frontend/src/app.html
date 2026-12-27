@@ -1,0 +1,123 @@
+<aside class="side">
+  <h1>🤖 GitPilot AI<small>Smart Git Insights</small></h1>
+  @for (n of nav; track n) { <button [class.on]="view() === n" (click)="go(n)">{{ n }}</button> }
+  <div class="promo">✦<b>Build Smarter<br>Review Faster</b>Powered by AI</div>
+  <p>{{ data().user }}</p>
+  <button (click)="logout()">Logout</button>
+</aside>
+<main>
+  <div class="top">
+    <input id="search" placeholder="Search repositories or PRs (⌘ + K)" (input)="search.set(val($event))">
+    <button (click)="go('Pull Requests')" title="PRs awaiting AI review">🔔 {{ pending().length }}</button>
+    <button (click)="dark.set(!dark())" aria-label="Toggle theme">☀</button>
+  </div>
+  <div class="hello">
+    <div><h2>{{ greeting }}, {{ data().user || 'there' }}! 👋</h2>Here’s your engineering overview for today</div>
+    <div>@if (synced()) { <span class="pill Low">● Last synced: {{ synced() | date:'d MMM y, h:mm a' }}</span> }
+      <button class="primary" [disabled]="!!busy()" (click)="sync()">⟳ Sync Now</button></div>
+  </div>
+  @if (busy()) { <p role="status">{{ busy() }}…</p> }
+  @if (error()) { <p class="bad" role="alert">{{ error() }}</p> }
+  @if (data().failed) { <p class="bad">{{ data().failed }} repositories could not be read. Check token access.</p> }
+
+  @if (view() === 'Settings' || view() === 'Git Connections') {
+    <section class="card form">
+      <h3>Git connection and AI model</h3>
+      <label>GitHub token <input type="password" placeholder="Leave blank to keep saved" (input)="set('github_token', $event)"></label>
+      <label>AI provider <select [value]="settings().provider" (change)="set('provider', $event)">
+        <option value="claude">Claude</option><option value="openai">OpenAI</option><option value="ollama">Ollama (local)</option></select></label>
+      <label>Model <input [value]="settings().model" (input)="set('model', $event)"></label>
+      <label>API key <input type="password" placeholder="Not needed for Ollama" (input)="set('api_key', $event)"></label>
+      <label>Ollama URL <input [value]="settings().ollama_url" (input)="set('ollama_url', $event)"></label>
+      <button class="primary" (click)="save()">Save settings</button>
+    </section>
+  } @else if (view() === 'Repositories') {
+    <section class="card">
+      <h3>Repositories</h3>
+      @for (r of data().repos; track r) {
+        @if (r.toLowerCase().includes(search().toLowerCase())) { <button class="line" (click)="go('Pull Requests'); repo.set(r)">{{ r }}</button> }
+      }
+    </section>
+  } @else {
+    @if (view() === 'Dashboard' || view() === 'Risk Analysis') {
+      <div class="stats">
+        @for (c of cards(); track c.label) {
+          <div class="card stat"><i [style.background]="c.c">{{ c.icon }}</i><div><b>{{ c.n }}</b>{{ c.label }}</div></div>
+        }
+      </div>
+      <div class="charts">
+        @for (d of donuts(); track d.title) {
+          <section class="card"><h3>{{ d.title }}</h3>
+            <div class="donutrow">
+              <div class="donut" [style.background]="donut(d.items, d.total)"><span><b>{{ d.total }}</b>{{ d.unit }}</span></div>
+              <ul>@for (x of d.items; track x.label) { <li><em [style.background]="x.c"></em>{{ x.label }}<b>{{ x.n }} ({{ pct(x.n, d.total) }}%)</b></li> }</ul>
+            </div>
+          </section>
+        }
+        <section class="card"><h3>PR Trend (Last 7 Days)</h3>
+          <small><span class="created">● Created</span> <span class="Low">● Merged</span> (peak {{ trend().max }} per day)</small>
+          <svg viewBox="0 0 316 130" role="img" aria-label="PRs created and merged per day">
+            <polyline [attr.points]="trend().made" stroke="#1769ff" /><polyline [attr.points]="trend().merged" stroke="#12b76a" />
+            @for (d of trend().days; track $index) { <text [attr.x]="10 + $index * 46" y="128">{{ d | date:'EEE' }}</text> }
+          </svg>
+        </section>
+      </div>
+    }
+    <div class="work">
+      <section class="card"><h3>Pull Requests @if (repo()) { <small>{{ repo() }}</small> }</h3>
+        <div class="tabs">
+          <button [class.on]="filter() === 'all'" (click)="filter.set('all')">All ({{ pulls().length }})</button>
+          @for (s of statuses(); track s.key) { <button [class.on]="filter() === s.key" (click)="filter.set(s.key)">{{ s.label }} ({{ s.n }})</button> }
+        </div>
+        @if (pending().length) { <button [disabled]="!!busy()" (click)="reviewAll()">✦ Review {{ pending().length }} unreviewed</button> }
+        @for (p of listed(); track id(p)) {
+          <button class="line pr" (click)="select(p)">
+            <span class="num">#{{ p.number }}</span>
+            <span><b>{{ p.title }}</b><small>{{ p.repo }} • by {{ p.author }} • {{ p.created | date:'d MMM' }}</small></span>
+            <span class="pill {{ p.review?.risk_level }}">{{ p.review?.risk_level ?? 'Review' }}</span>
+          </button>
+        } @empty { <p>No pull requests match.</p> }
+      </section>
+      <section class="card">
+        @if (selected(); as p) {
+          @let r = p.review;
+          <h3>AI Review – PR #{{ p.number }} <a [href]="p.url" target="_blank" rel="noopener">Open in GitHub ↗</a></h3>
+          @if (r) {
+            <p><span class="pill {{ r.risk_level }}">⚠ {{ r.risk_level }} Risk</span> <b>{{ p.title }}</b></p>
+            <small>{{ p.repo }} | by {{ p.author }} | {{ r.files.length }} files changed (+{{ r.additions }} / −{{ r.deletions }})</small>
+            <div class="tabs">@for (t of tabs; track t) { <button [class.on]="show(t)" (click)="tab.set(t)">{{ t }}</button> }</div>
+            @if (r.truncated) { <p class="bad">Part of this diff was not reviewed. Check large files by hand.</p> }
+            @if (show('Overview')) {
+              <div class="insight"><b>✦ AI Key Insights</b><p>{{ r.summary }}</p></div>
+              <div class="facts">
+                <div>Risk Level<b class="{{ r.risk_level }}">{{ r.risk_level }}</b></div><div>Pages Impacted<b>{{ r.pages.length }}</b></div>
+                <div>API Impact<b>{{ r.api_impact ? 'Yes' : 'No' }}</b></div><div>DB Impact<b>{{ r.db_impact ? 'Yes' : 'No' }}</b></div>
+              </div>
+              <p>Story: {{ r.story_ids.join(', ') || 'none attached' }}</p>
+            }
+            @if (show('Risk & Impact')) {
+              <ul>@for (x of r.risks; track $index) { <li>{{ x }}</li> }</ul>
+              <h4>Findings</h4><ul>@for (x of r.findings; track $index) { <li>{{ x }}</li> }</ul>
+              <h4>Files touched</h4><ul>@for (f of r.files; track f) { <li>{{ f }}</li> }</ul>
+            }
+            @if (show('Test Cases')) {
+              <ol>@for (t of r.test_cases; track $index) { <li><b>{{ t.title }}</b><br>{{ t.steps }}<br>Expected: {{ t.expected }}</li> }</ol>
+            }
+            @if (show('Overview') || show('QA Checklist')) {
+              <h4>QA Must Test</h4>@for (x of r.qa_areas; track id(p) + $index) { <label class="check"><input type="checkbox"> {{ x }}</label> }
+            }
+            @if (show('Overview') || show('Charts')) {
+              <h4>Impact by Category</h4>
+              <div class="bars">@for (s of scores(r); track s.k) { <div><b>{{ s.v }}</b><i [style.height.px]="s.v * 12" [style.background]="s.c"></i>{{ s.k }}</div> }</div>
+            }
+            <div class="ask">
+              <input #q aria-label="Ask GitPilot AI" placeholder="Ask GitPilot AI: which other pages are affected?" (keyup.enter)="ask(q.value)">
+              <button class="primary" (click)="ask(q.value)">Ask</button>
+            </div>
+            <p class="answer">{{ answer() }}</p>
+          } @else { <button class="primary" [disabled]="!!busy()" (click)="review(p)">Review this PR</button> }
+        } @else { <p>Select a pull request to see its AI review.</p> }
+      </section>
+    </div>
+  }
+</main>
